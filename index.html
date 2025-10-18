@@ -1,0 +1,327 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>jQuery Multiselect with Tag Search & Horizontal Scroll</title>
+    <!-- Load Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Load jQuery -->
+    <script src="https://ajax.googleapis.com/ajax/libs/jquery/3.6.0/jquery.min.js"></script>
+    <style>
+        /* Custom styles for the dropdown */
+        .multi-select-container {
+            width: 100%;
+            max-width: 300px;
+            font-family: 'Inter', sans-serif;
+        }
+        .select-box {
+            cursor: pointer;
+            display: flex;
+            justify-content: space-between;
+            align-items: center; /* Vertically center content */
+            height: 44px; /* FIXED HEIGHT */
+            box-sizing: border-box;
+        }
+        .dropdown-list {
+            /* Fix the dropdown width to the container width */
+            width: 100%;
+            position: absolute;
+            z-index: 10;
+            max-height: 300px;
+            overflow-y: auto;
+        }
+        .dropdown-list-item {
+            cursor: pointer;
+            transition: background-color 0.1s;
+        }
+        .dropdown-list-item:hover {
+            background-color: #f3f4f6; /* bg-gray-100 */
+        }
+        /* Custom scrollbar for horizontal overflow */
+        #scrollWrapper::-webkit-scrollbar {
+            height: 5px;
+        }
+        #scrollWrapper::-webkit-scrollbar-thumb {
+            background-color: #d1d5db; /* gray-300 */
+            border-radius: 9999px; /* rounded-full */
+        }
+        #scrollWrapper::-webkit-scrollbar-track {
+            background: transparent;
+        }
+    </style>
+</head>
+<body class="bg-gray-50 flex items-center justify-center min-h-screen p-4">
+
+    <div class="w-full max-w-lg bg-white p-6 rounded-xl shadow-2xl">
+        <h1 class="text-2xl font-bold mb-6 text-gray-800">Project Manager Dashboard</h1>
+        <p class="text-sm text-gray-500 mb-4">The selection box is now a fixed height and scrolls horizontally.</p>
+
+        <div class="mb-8">
+            <label class="block text-sm font-medium text-gray-700 mb-2">Select Team Members (Custom Multiselect)</label>
+
+            <!-- 1. The Original SELECT Element (Hidden, used for state/data) -->
+            <select id="originalSelect" multiple class="hidden">
+                <option value="john" data-tags="engineer developer backend">John Doe (Developer)</option>
+                <option value="jane" data-tags="designer ui ux creative">Jane Smith (Designer)</option>
+                <option value="mike" data-tags="qa testing engineer quality">Mike Johnson (QA Engineer)</option>
+                <option value="sarah" data-tags="analyst data reporting finance">Sarah Connor (Analyst)</option>
+                <option value="david" data-tags="lead project manager management">David Lee (Project Lead)</option>
+                <option value="emily" data-tags="marketing comms pr social">Emily White (Marketing)</option>
+                <option value="chris" data-tags="developer backend engineer devops">Chris Evans (Backend Dev)</option>
+                <option value="olivia" data-tags="developer frontend ui js">Olivia Rodrigo (Frontend Dev)</option>
+                <option value="alex" data-tags="scrum master agile coach">Alex Brown (Scrum Master)</option>
+                <option value="ben" data-tags="intern junior trainee">Ben King (Intern)</option>
+            </select>
+
+            <!-- 2. The Custom Multi-Select Component -->
+            <div id="customMultiSelect" class="multi-select-container relative">
+
+                <!-- Display Box (Fixed height, padding adjusted) -->
+                <div id="selectBox" class="select-box bg-white border border-gray-300 px-3 py-2 rounded-lg shadow-sm hover:border-blue-500 transition duration-150">
+                    
+                    <!-- Scroll Wrapper (Handles horizontal overflow) -->
+                    <div id="scrollWrapper" class="flex flex-grow items-center h-full overflow-x-auto overflow-y-hidden pr-2">
+                        <!-- Container where selected tags will appear (now flex-nowrap) -->
+                        <div id="tagsContainer" class="flex flex-nowrap gap-1 items-center">
+                            <!-- Placeholder text or selected tags go here -->
+                            <span id="placeholderText" class="text-gray-400">Select options...</span>
+                        </div>
+                    </div>
+                    
+                    <!-- Arrow Icon (flex-shrink-0 keeps it visible) -->
+                    <svg id="arrowIcon" class="w-5 h-5 text-gray-400 transform transition-transform duration-200 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path></svg>
+                </div>
+
+                <!-- Dropdown Content (Initially hidden) -->
+                <div id="dropdownList" class="dropdown-list hidden mt-1 bg-white border border-gray-300 rounded-lg shadow-xl">
+                    
+                    <!-- Search Input -->
+                    <div class="p-2 border-b border-gray-200 sticky top-0 bg-white">
+                        <input type="text" id="searchInput" placeholder="Search members or tags..." class="w-full p-2 border border-gray-300 rounded-md focus:ring-blue-500 focus:border-blue-500 text-sm" />
+                    </div>
+
+                    <!-- Options List Container -->
+                    <div id="optionsContainer">
+                        <!-- Options will be generated here by jQuery -->
+                    </div>
+                </div>
+
+            </div>
+            <!-- /Custom Multi-Select Component -->
+
+            <p id="selectionFeedback" class="mt-4 text-sm text-green-600 font-medium"></p>
+        </div>
+    </div>
+
+    <script>
+        $(document).ready(function() {
+            // --- Component References ---
+            const $originalSelect = $('#originalSelect');
+            const $selectBox = $('#selectBox');
+            const $dropdownList = $('#dropdownList');
+            const $optionsContainer = $('#optionsContainer');
+            const $searchInput = $('#searchInput');
+            const $tagsContainer = $('#tagsContainer'); 
+            const $scrollWrapper = $('#scrollWrapper'); // Reference to the new scrolling wrapper
+            const $arrowIcon = $('#arrowIcon');
+            const $selectionFeedback = $('#selectionFeedback');
+
+            // --- Initialization: Generate custom list items from the <select> ---
+            $originalSelect.find('option').each(function() {
+                const $option = $(this);
+                const optionValue = $option.val();
+                const optionText = $option.text();
+                const optionTags = $option.data('tags') || ''; 
+
+                // Create the custom list item
+                const $listItem = $('<div></div>')
+                    .addClass('dropdown-list-item p-2 flex items-center')
+                    .data('value', optionValue)
+                    .data('tags', optionTags); 
+
+                // Create the checkbox
+                const $checkbox = $('<input>')
+                    .attr('type', 'checkbox')
+                    .attr('id', 'chk-' + optionValue)
+                    .val(optionValue)
+                    .addClass('h-4 w-4 text-blue-600 border-gray-300 rounded focus:ring-blue-500');
+
+                // Create the label
+                const $label = $('<label></label>')
+                    .attr('for', 'chk-' + optionValue)
+                    .text(optionText)
+                    .addClass('ml-3 text-sm font-medium text-gray-700 w-full');
+
+                // Append checkbox and label to the list item
+                $listItem.append($checkbox, $label);
+                $optionsContainer.append($listItem);
+
+                // Event listener for the custom list item/checkbox
+                $listItem.on('click', function(e) {
+                    // Check if the click target was not the checkbox itself, and toggle it
+                    if (e.target.tagName !== 'INPUT') {
+                        const $cb = $(this).find('input[type="checkbox"]');
+                        $cb.prop('checked', !$cb.prop('checked'));
+                    }
+                    updateSelection();
+                    // Prevent the click from immediately closing the dropdown via document click
+                    e.stopPropagation(); 
+                });
+
+                // Listen directly on the checkbox change event too
+                $checkbox.on('change', updateSelection);
+            });
+
+
+            // --- Core Functions ---
+
+            // 1. Toggles the dropdown visibility
+            function toggleDropdown(show) {
+                const isVisible = $dropdownList.hasClass('hidden');
+                
+                if (show === undefined) {
+                    show = isVisible;
+                }
+
+                if (show) {
+                    $dropdownList.removeClass('hidden');
+                    $selectBox.addClass('ring-2 ring-blue-500 border-blue-500');
+                    $arrowIcon.addClass('rotate-180');
+                    $searchInput.focus();
+                } else {
+                    $dropdownList.addClass('hidden');
+                    $selectBox.removeClass('ring-2 ring-blue-500 border-blue-500');
+                    $arrowIcon.removeClass('rotate-180');
+                }
+            }
+
+            // 2. Removes a selection (called by the tag's cross icon)
+            function removeSelection(value) {
+                // 1. Uncheck the corresponding checkbox
+                $('#optionsContainer').find('input[value="' + value + '"]').prop('checked', false);
+                
+                // 2. Refresh the display and state
+                updateSelection();
+            }
+
+            // 3. Updates the state, displays tags, and syncs the hidden select
+            function updateSelection() {
+                const selectedOptions = [];
+                const selectedValues = [];
+                $tagsContainer.empty(); // Clear existing tags/placeholder
+
+                // Find all checked options and update arrays
+                $optionsContainer.find('input[type="checkbox"]:checked').each(function() {
+                    const $checkbox = $(this);
+                    const value = $checkbox.val();
+                    const text = $checkbox.closest('.dropdown-list-item').find('label').text();
+
+                    selectedValues.push(value);
+                    selectedOptions.push(text);
+
+                    // --- Create the Tag (Pill) Element ---
+                    const $tag = $('<span></span>')
+                        // Tailwind classes for the pill look
+                        .addClass('inline-flex items-center bg-blue-100 text-blue-800 text-xs font-medium pl-3 pr-1 py-0.5 rounded-full flex-shrink-0')
+                        .attr('data-value', value)
+                        .html(`
+                            ${text}
+                            <button type="button" data-value="${value}" class="tag-remove-button flex-shrink-0 ml-1.5 h-3 w-3 inline-flex items-center justify-center text-blue-400 hover:text-blue-600 transition-colors">
+                                <svg class="h-full w-full" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
+                            </button>
+                        `);
+                    
+                    $tagsContainer.append($tag);
+
+                    // Sync the hidden <select> element
+                    $originalSelect.find('option[value="' + value + '"]').prop('selected', true);
+                });
+
+                // Deselect options in the original select that are not checked
+                $originalSelect.find('option').each(function() {
+                    if (selectedValues.indexOf($(this).val()) === -1) {
+                        $(this).prop('selected', false);
+                    }
+                });
+
+                // Handle placeholder text visibility
+                if (selectedOptions.length === 0) {
+                    // Show placeholder text when nothing is selected
+                    $tagsContainer.html('<span id="placeholderText" class="text-gray-400">Select options...</span>');
+                } else {
+                    // Scroll to the newest (rightmost) tag when a new one is added
+                    $scrollWrapper.scrollLeft($scrollWrapper[0].scrollWidth);
+                }
+
+                // Attach click handler for removing tags dynamically (delegation needed for dynamic content)
+                // We re-bind this every time to ensure new tags are active
+                $('.tag-remove-button').off('click').on('click', function(e) {
+                    e.stopPropagation(); // VERY important: Stop click from bubbling and opening/closing the dropdown
+                    const valueToRemove = $(this).data('value');
+                    removeSelection(valueToRemove);
+                });
+
+                // Update feedback text
+                $selectionFeedback.text(`Current Selection: ${selectedValues.join(', ')}`);
+            }
+
+            // 4. Filters the options list
+            function filterOptions() {
+                const filter = $searchInput.val().toLowerCase().trim();
+                
+                if (filter === "") {
+                    $optionsContainer.find('.dropdown-list-item').show();
+                    return;
+                }
+
+                $optionsContainer.find('.dropdown-list-item').each(function() {
+                    const $item = $(this);
+                    // Visible text content
+                    const text = $item.text().toLowerCase();
+                    // Hidden tags stored in the data attribute
+                    const tags = $item.data('tags').toLowerCase(); 
+
+                    // Check if the filter matches the visible text OR the hidden tags
+                    if (text.includes(filter) || tags.includes(filter)) {
+                        $item.show();
+                    } else {
+                        $item.hide();
+                    }
+                });
+            }
+
+            // --- Event Listeners ---
+
+            // Open/Close dropdown on click of the display box
+            $selectBox.on('click', function(e) {
+                e.preventDefault();
+                // Ensure the dropdown toggles unless a remove button inside a tag was clicked
+                if (!$(e.target).closest('.tag-remove-button').length) {
+                    toggleDropdown();
+                }
+            });
+
+            // Filter options on key input
+            $searchInput.on('keyup', filterOptions);
+
+            // Close dropdown when clicking outside
+            $(document).on('click', function(e) {
+                const $target = $(e.target);
+                // Check if the click is outside the entire custom dropdown container
+                if (!$target.closest('#customMultiSelect').length && $dropdownList.is(':visible')) {
+                    toggleDropdown(false);
+                }
+            });
+
+            // Prevent dropdown from closing when clicking inside the search box
+            $searchInput.on('click', function(e) {
+                e.stopPropagation();
+            });
+
+            // Initial setup
+            updateSelection();
+        });
+    </script>
+</body>
+</html>
